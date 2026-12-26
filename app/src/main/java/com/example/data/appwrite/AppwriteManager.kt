@@ -8,8 +8,12 @@ import com.example.domain.model.AccountSessionInfo
 import com.example.domain.model.AppwritePingResult
 import com.example.domain.model.BadgeType
 import com.example.domain.model.Entitlements
+import com.example.domain.model.MembershipPlan
 import com.example.domain.model.NetworkErrorState
 import com.example.domain.model.PlanIds
+import com.example.domain.model.Product
+import com.example.domain.model.ProductCategory
+import com.example.domain.model.ProductStatus
 import com.example.domain.model.UserProfile
 import io.appwrite.Client
 import io.appwrite.ID
@@ -25,10 +29,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 import java.net.ConnectException
 import java.net.SocketTimeoutException
+import java.net.URLEncoder
 import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
 
@@ -325,6 +332,149 @@ class AppwriteManager(private val context: Context) {
             entitlements = entitlements,
             prefs = prefsData,
         )
+    }
+
+    suspend fun fetchProducts(): Result<List<Product>> = withContext(Dispatchers.IO) {
+        if (!AppwriteConfig.isDatabaseConfigured || AppwriteConfig.COLLECTION_PRODUCTS.isBlank()) {
+            return@withContext Result.failure(IllegalStateException("Appwrite products collection is not configured."))
+        }
+        runCatching {
+            val limitQuery = URLEncoder.encode("""{"method":"limit","values":[100]}""", "UTF-8")
+            val url =
+                "${AppwriteConfig.ENDPOINT}/databases/${AppwriteConfig.DATABASE_ID}/collections/${AppwriteConfig.COLLECTION_PRODUCTS}/documents?queries[]=$limitQuery"
+            val request = Request.Builder()
+                .url(url)
+                .addHeader("X-Appwrite-Project", AppwriteConfig.PROJECT_ID)
+                .get()
+                .build()
+            pingHttpClient.newCall(request).execute().use { response ->
+                val body = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    error("Failed to fetch products (HTTP ${response.code})")
+                }
+                val docs = JSONObject(body).optJSONArray("documents") ?: JSONArray()
+                val items = mutableListOf<Pair<Int, Product>>()
+                for (i in 0 until docs.length()) {
+                    val doc = docs.optJSONObject(i) ?: continue
+                    val rawStatus = doc.optString("status", "active")
+                    if (rawStatus == "archived") continue
+                    val status = when (rawStatus) {
+                        "beta" -> ProductStatus.BETA
+                        "coming_soon" -> ProductStatus.COMING_SOON
+                        else -> ProductStatus.LIVE
+                    }
+                    val rawCategory = doc.optString("category", "web-applications").lowercase()
+                    val category = when {
+                        rawCategory.startsWith("ai") -> ProductCategory.AI
+                        rawCategory.startsWith("application") -> ProductCategory.APPLICATIONS
+                        rawCategory.startsWith("cli") || rawCategory.startsWith("tools") -> ProductCategory.CLI_TOOLS
+                        rawCategory.startsWith("mcp") -> ProductCategory.MCP_SERVERS
+                        else -> ProductCategory.WEB_APPLICATIONS
+                    }
+                    val slug = doc.optString("slug", doc.optString("\$id"))
+                    val isPaid = doc.optString("accessLevel", "free") == "paid"
+                    val allowedPlans = parseJsonStringArray(doc.optString("allowedPlans", "")).toSet()
+                    val requiredPlans = when {
+                        !isPaid -> emptySet()
+                        allowedPlans.isNotEmpty() -> allowedPlans
+                        else -> setOf(PlanIds.PLUS, PlanIds.PREMIUM_PLUS, PlanIds.DEV_PLUS_PLUS, PlanIds.STUDENT_PRO)
+                    }
+                    val features = parseJsonStringArray(doc.optString("highlights", ""))
+                    val description = doc.optString("description", "")
+                    val tagline = doc.optString("tagline", "").ifBlank { description }
+                    val sortOrder = doc.optInt("sortOrder", 100)
+                    val product = Product(
+                        id = slug,
+                        slug = slug,
+                        name = doc.optString("name", slug),
+                        shortDescription = tagline,
+                        fullDescription = description,
+                        category = category,
+                        status = status,
+                        version = doc.optString("sourceVersion", "").ifBlank { "—" },
+                        updatedAt = doc.optString("updatedAt", "").take(10),
+                        requiredPlans = requiredPlans,
+                        isPaid = isPaid,
+                        isPopular = sortOrder <= 5,
+                        isNew = false,
+                        features = features,
+                        webUrl = "${AppwriteConfig.WEBSITE_URL}/products/${category.id}/$slug",
+                        iconKey = doc.optString("monogram", slug.take(2).uppercase()),
+                    )
+                    items.add(sortOrder to product)
+                }
+                items.sortedWith(compareBy({ it.first }, { it.second.name.lowercase() })).map { it.second }
+            }
+        }
+    }
+
+    suspend fun fetchMembershipPlans(): Result<List<MembershipPlan>> = withContext(Dispatchers.IO) {
+        if (!AppwriteConfig.isDatabaseConfigured || AppwriteConfig.COLLECTION_PLANS.isBlank()) {
+            return@withContext Result.failure(IllegalStateException("Appwrite membership_plans collection is not configured."))
+        }
+        runCatching {
+            val limitQuery = URLEncoder.encode("""{"method":"limit","values":[50]}""", "UTF-8")
+            val url =
+                "${AppwriteConfig.ENDPOINT}/databases/${AppwriteConfig.DATABASE_ID}/collections/${AppwriteConfig.COLLECTION_PLANS}/documents?queries[]=$limitQuery"
+            val request = Request.Builder()
+                .url(url)
+                .addHeader("X-Appwrite-Project", AppwriteConfig.PROJECT_ID)
+                .get()
+                .build()
+            pingHttpClient.newCall(request).execute().use { response ->
+                val body = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    error("Failed to fetch plans (HTTP ${response.code})")
+                }
+                val docs = JSONObject(body).optJSONArray("documents") ?: JSONArray()
+                val items = mutableListOf<Pair<Int, MembershipPlan>>()
+                for (i in 0 until docs.length()) {
+                    val doc = docs.optJSONObject(i) ?: continue
+                    val planId = doc.optString("planId", doc.optString("\$id"))
+                    if (planId.isBlank()) continue
+                    val pricesObj = runCatching { JSONObject(doc.optString("prices", "{}")) }.getOrDefault(JSONObject())
+                    val bdtObj = pricesObj.optJSONObject("BDT") ?: JSONObject()
+                    val usdObj = pricesObj.optJSONObject("USD") ?: JSONObject()
+                    val badge = when (doc.optString("badge", "")) {
+                        "gold" -> BadgeType.GOLD
+                        "blue" -> BadgeType.BLUE
+                        "graduate_cap" -> BadgeType.GRADUATE_CAP
+                        else -> BadgeType.NONE
+                    }
+                    val sortOrder = doc.optInt("sortOrder", 99)
+                    val plan = MembershipPlan(
+                        id = planId,
+                        name = doc.optString("displayName", planId),
+                        tagline = doc.optString("tagline", doc.optString("description", "")),
+                        bdtMonthlyPoisha = bdtObj.optLong("monthly", 0L),
+                        bdtYearlyPoisha = bdtObj.optLong("yearly", 0L),
+                        usdMonthlyCents = usdObj.optLong("monthly", 0L),
+                        usdYearlyCents = usdObj.optLong("yearly", 0L),
+                        badge = badge,
+                        entitlements = parseJsonStringArray(doc.optString("includedEntitlements", "")).toSet(),
+                        highlights = parseJsonStringArray(doc.optString("benefits", "")),
+                        restrictions = parseJsonStringArray(doc.optString("restrictions", "")),
+                        isStudentProgram = doc.optBoolean("isStudentOnly", planId == PlanIds.STUDENT_PRO),
+                        isRecommended = planId == PlanIds.PREMIUM_PLUS,
+                    )
+                    items.add(sortOrder to plan)
+                }
+                items.sortedBy { it.first }.map { it.second }
+            }
+        }
+    }
+
+    private fun parseJsonStringArray(raw: String): List<String> {
+        if (raw.isBlank()) return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val value = arr.optString(i, "").trim()
+                    if (value.isNotEmpty()) add(value)
+                }
+            }
+        }.getOrDefault(emptyList())
     }
 
     fun classifyError(error: Throwable): NetworkErrorState = when (error) {

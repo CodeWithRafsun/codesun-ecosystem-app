@@ -32,6 +32,11 @@ class CodeSunRepository(
     val products: List<Product> = CodeSunCatalogData.products
     val membershipPlans: List<MembershipPlan> = CodeSunCatalogData.membershipPlans
 
+    suspend fun fetchRemoteProducts(): Result<List<Product>> = appwrite.fetchProducts()
+
+    suspend fun fetchRemoteMembershipPlans(): Result<List<MembershipPlan>> =
+        appwrite.fetchMembershipPlans()
+
     fun canAccessProduct(user: UserProfile?, product: Product): Boolean {
         if (product.status == com.example.domain.model.ProductStatus.COMING_SOON) return false
         if (!product.isPaid && product.requiredPlans.isEmpty()) return true

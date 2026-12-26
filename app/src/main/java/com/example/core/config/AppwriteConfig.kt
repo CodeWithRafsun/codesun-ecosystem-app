@@ -25,17 +25,17 @@ object AppwriteConfig {
      * substituting fabricated placeholder IDs. Once supplied, live Databases and Storage
      * calls activate automatically with zero architectural changes.
      */
-    const val DATABASE_ID = ""
-    const val COLLECTION_PRODUCTS = ""
-    const val COLLECTION_MEMBERSHIPS = ""
-    const val COLLECTION_PLANS = ""
-    const val COLLECTION_PAYMENTS = ""
+    const val DATABASE_ID = "6ac698ef00090a6ae5a7"
+    const val COLLECTION_PRODUCTS = "products"
+    const val COLLECTION_MEMBERSHIPS = "subscriptions"
+    const val COLLECTION_PLANS = "membership_plans"
+    const val COLLECTION_PAYMENTS = "payments"
     const val COLLECTION_BANNERS = ""
     const val COLLECTION_ACTIVITY = ""
     const val COLLECTION_NOTIFICATIONS = ""
     const val COLLECTION_EDUCATION = ""
-    const val COLLECTION_STUDENT_VERIFICATIONS = ""
-    const val BUCKET_AVATARS = ""
+    const val COLLECTION_STUDENT_VERIFICATIONS = "student_verifications"
+    const val BUCKET_AVATARS = "6ac6a0ac002750af4eb5"
     const val BUCKET_SOURCE_ZIPS = ""
 
     val isDatabaseConfigured: Boolean

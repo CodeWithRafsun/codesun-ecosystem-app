@@ -136,6 +136,7 @@ class MainViewModel(
                     emitToast("Back online — refreshing connection")
                     pingAppwrite(silent = true)
                     restoreSessionSilently()
+                    viewModelScope.launch { refreshRemoteCatalog() }
                 }
             }
         }
@@ -172,11 +173,25 @@ class MainViewModel(
                     }
                     val ping = repository.pingAppwrite()
                     _uiState.update { it.copy(pingResult = ping) }
+                    launch { refreshRemoteCatalog() }
                 }
             }
             delay(1350L)
             restoreJob.join()
             _uiState.update { it.copy(isInitializing = false) }
+        }
+    }
+
+    private suspend fun refreshRemoteCatalog() {
+        repository.fetchRemoteProducts().onSuccess { remoteProducts ->
+            if (remoteProducts.isNotEmpty()) {
+                _uiState.update { it.copy(products = remoteProducts) }
+            }
+        }
+        repository.fetchRemoteMembershipPlans().onSuccess { remotePlans ->
+            if (remotePlans.isNotEmpty()) {
+                _uiState.update { it.copy(plans = remotePlans) }
+            }
         }
     }
 
@@ -419,6 +434,7 @@ class MainViewModel(
             val status = repository.networkMonitor.refresh()
             val ping = repository.pingAppwrite()
             val userResult = if (status != ConnectivityStatus.OFFLINE) {
+                refreshRemoteCatalog()
                 repository.restoreSession()
             } else null
             _uiState.update { state ->
