@@ -1,0 +1,6 @@
+{
+  "name": "CodeSun",
+  "description": "Official mobile companion for the CodeSun Ecosystem — products, memberships, education, and Appwrite-powered accounts.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">CodeSun</string>
+    <string name="tagline">Excellence in Every Line.</string>
+    <string name="website_url">https://codesunorg.vercel.app</string>
+    <string name="support_email">support@codesun.org</string>
+</resources>
